@@ -1,0 +1,385 @@
+@page "/"
+@using System.Globalization
+@inject LogStore Store
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>Mathew’s PT plan</PageTitle>
+
+@if (cur is null)
+{
+    <p class="wrap muted">Loading…</p>
+    return;
+}
+
+<div class="theme" style="--wk:var(@Wk.ColorVar);--acc:var(@Wk.ColorVar)">
+<div class="wrap">
+    <header>
+        <h1>Mathew’s PT plan</h1>
+        <span class="muted status">@status</span>
+    </header>
+
+    <div class="seg" role="group" aria-label="Session">
+        @foreach (var s in Plan.Sessions)
+        {
+            <button aria-pressed="@(s.Key == ui.Sess ? "true" : "false")" @onclick="() => SwitchSession(s.Key)"><b>@s.Name</b><small>@s.Sub</small></button>
+        }
+    </div>
+    <div class="seg weeks" role="group" aria-label="Week">
+        @for (var i = 0; i < Plan.Weeks.Count; i++)
+        {
+            var w = i; var info = Plan.Weeks[i];
+            <button aria-pressed="@(w == ui.Week ? "true" : "false")" style="--wk:var(@info.ColorVar)" @onclick="() => SwitchWeek(w)"><b>Week @(w + 1)</b><small>@info.Rpe@(w == 3 ? " deload" : "")</small></button>
+        }
+    </div>
+
+    @* Barbell progress: one plate per exercise *@
+    <div class="bar" aria-hidden="true">
+        <div class="shaft"></div>
+        <div class="side l">@foreach (var i in Enumerable.Range(0, Half)) { @Plate(i) }</div>
+        <div class="collar"></div><div style="width:30%"></div><div class="collar"></div>
+        <div class="side">@foreach (var i in Enumerable.Range(Half, Sess.Exercises.Count - Half)) { @Plate(i) }</div>
+    </div>
+    <p class="barlbl muted">@Sess.Exercises.Count(ExDone) of @Sess.Exercises.Count exercises loaded · @FmtDate(cur.Date)@(cur.Done ? " · complete" : "")</p>
+
+    <div class="card" id="card">
+        <div class="step">
+            <span>@(step == 0 ? "Warm-up" : step == Total - 1 ? "Finish" : $"Exercise {step} of {Sess.Exercises.Count}")</span>
+            <span class="tag">Week @(ui.Week + 1) · @Wk.Rpe</span>
+        </div>
+
+        @if (step == 0)
+        {
+            <h2>Mobility warm-up</h2>
+            <p class="note">@Sess.WarmNote</p>
+            <ul class="warm">
+                @for (var i = 0; i < Sess.Warm.Count; i++)
+                {
+                    var idx = i; var wu = Sess.Warm[i]; var on = cur.Warm.Contains(idx);
+                    <li>
+                        <button class="chk" aria-pressed="@(on ? "true" : "false")" @onclick="() => ToggleWarm(idx)"><i>@(on ? "✓" : "")</i><span><b>@wu.Name</b><br><small class="muted">@wu.Dose</small></span></button>
+                        <details class="how"><summary>How to do it</summary><p>@wu.How</p></details>
+                    </li>
+                }
+            </ul>
+        }
+        else if (step == Total - 1)
+        {
+            <h2>@(cur.Done ? "Workout complete" : "Wrap up")</h2>
+            <p class="note">@Wk.Tip</p>
+            <table class="sum">
+                @foreach (var e in Sess.Exercises)
+                {
+                    var done = SetsFor(e.Id).Where(s => s is { D: true }).ToList();
+                    <tr>
+                        <td>@e.Name</td>
+                        <td>@if (done.Count > 0) { @string.Join(", ", done.Select(s => (e.Unit == "kg" && !string.IsNullOrEmpty(s!.A) ? s.A + "×" : "") + (string.IsNullOrEmpty(s!.B) ? "–" : s.B))) } else { <span class="muted">not logged</span> }</td>
+                    </tr>
+                }
+            </table>
+            <label for="note" class="muted" style="font-size:14px">Notes for your PT (knee, hip, how it felt)</label>
+            <textarea id="note" value="@cur.Note" @oninput="NoteChanged"></textarea>
+            <button class="btn go" style="width:100%;margin-top:12px" @onclick="ToggleFinish">@(cur.Done ? "Mark as not finished" : "Finish workout")</button>
+        }
+        else
+        {
+            var e = Sess.Exercises[step - 1];
+            var t = Plan.Parse(e.Weeks[ui.Week]);
+            var a = SetsFor(e.Id);
+            var last = LastFor(e);
+            var two = e.Unit == "kg";
+            <h2>@e.Name</h2>
+            <div class="target"><span class="big">@t.Sets × @t.Reps@(e.Unit == "s" ? " sec" : "")</span><span class="muted">@(e.PerSide ? "per side · " : "")@Wk.Rpe</span></div>
+            @if (e.Note is not null) { <p class="note">@e.Note</p> }
+            @if (e.WeekNotes is not null && e.WeekNotes.TryGetValue(ui.Week, out var wn)) { <p class="note"><b style="color:var(--ink)">@wn</b></p> }
+            <details class="how" open><summary>How to do it</summary><p>@e.How</p></details>
+            <div class="last">
+                @if (last is null) { <text>No previous log for this one yet.</text> }
+                else { <text>Last time (@FmtDate(last.Date), wk @(last.Week + 1)): @string.Join(", ", last.Sets[e.Id].Where(HasValue).Select(s => (two && !string.IsNullOrEmpty(s!.A) ? s.A + "kg × " : "") + (string.IsNullOrEmpty(s!.B) ? "?" : s.B)))</text> }
+            </div>
+            <div class="sets">
+                @for (var i = 0; i < t.Sets; i++)
+                {
+                    var si = i;
+                    var s = si < a.Count ? a[si] ?? new SetEntry() : new SetEntry();
+                    var ph = last is not null && si < last.Sets[e.Id].Count ? last.Sets[e.Id][si] : null;
+                    <div class="row @(two ? "" : "one") @(s.D ? "done" : "")">
+                        <span class="n">Set @(si + 1)</span>
+                        @if (two)
+                        {
+                            <label><input inputmode="decimal" type="number" step="0.5" min="0" value="@s.A" placeholder="@(ph?.A ?? "")" aria-label="Set @(si + 1) weight" @oninput="ev => SetField(e, si, 'a', ev.Value)"><span>kg</span></label>
+                        }
+                        <label><input inputmode="numeric" type="number" min="0" value="@s.B" placeholder="@t.Reps" aria-label="Set @(si + 1) @UnitLbl(e)" @oninput="ev => SetField(e, si, 'b', ev.Value)"><span>@UnitLbl(e)</span></label>
+                        <button class="tick" aria-pressed="@(s.D ? "true" : "false")" aria-label="Set @(si + 1) done" @onclick="() => ToggleSet(e, si)">✓</button>
+                    </div>
+                }
+            </div>
+        }
+
+        <div class="nav">
+            <button disabled="@(step == 0)" @onclick="() => Go(-1)">Back</button>
+            <button class="go" disabled="@(step == Total - 1)" @onclick="() => Go(1)">@(step == Total - 2 ? "Finish up" : "Next")</button>
+        </div>
+    </div>
+
+    <section class="hist">
+        <h3>Workout history</h3>
+        @if (History.Count == 0)
+        {
+            <p class="empty muted">Nothing logged yet. Tick your first set and it shows up here.</p>
+        }
+        @foreach (var l in History)
+        {
+            var p = Plan.Find(l.Sess)!;
+            var n = p.Exercises.Count(e => SetsIn(l, e.Id).Count(s => s is { D: true }) >= Plan.Parse(e.Weeks[Math.Clamp(l.Week, 0, 3)]).Sets);
+            <div class="h">
+                <span><span class="dot" style="background:var(@Plan.Weeks[Math.Clamp(l.Week, 0, 3)].ColorVar)"></span><b>@FmtDate(l.Date)</b> · @p.Name</span>
+                <span class="k muted">Wk @(l.Week + 1) · @n/@p.Exercises.Count@(l.Done ? " ✓" : "")</span>
+            </div>
+        }
+    </section>
+
+    <section class="data">
+        <h3>Backup</h3>
+        <p class="muted">Your workouts live only on this phone. Export a backup now and then, and keep it somewhere safe (Files, Drive, email to yourself).</p>
+        <div class="nav">
+            <button @onclick="Export">Export backup</button>
+            <label class="btn filebtn">Import backup<InputFile accept=".json,application/json" OnChange="Import" /></label>
+        </div>
+        @if (dataMsg is not null) { <p class="note" role="status">@dataMsg</p> }
+        <p class="muted small">@(persisted ? "Storage is marked persistent, so the browser won't clear it on its own." : "Storage isn't marked persistent yet. Installing the app to your home screen helps.") @Store.Logs.Count workout(s) saved.</p>
+    </section>
+
+    <p class="muted small" style="margin-top:20px">Plan from your PT sheet dated 30 Nov. RPE = how hard it feels out of 10. RPE 7 ≈ 3 reps left in the tank, RPE 9 ≈ 1 left. Rest starts when you tick a set: 90 s for big lifts (2 min in week 3), 45–75 s for accessories, 30 s for planks and the calf/wrist superset. Use ±15 to adjust.</p>
+</div>
+
+<div class="rest @(restEnd is null ? "" : "on")" role="timer" aria-live="off">
+    <div><small>Rest</small><br><b>@RestText</b></div>
+    <div class="grp">
+        <button @onclick="() => AdjustRest(-15)">−15</button>
+        <button @onclick="() => AdjustRest(15)">+15</button>
+        <button @onclick="StopRest">Done</button>
+    </div>
+</div>
+</div>
+
+@code {
+    private UiState ui = new();
+    private WorkoutLog? cur;
+    private int step;
+    private string status = "Saved on this phone";
+    private string? dataMsg;
+    private bool persisted;
+
+    private Session Sess => Plan.Find(ui.Sess) ?? Plan.Sessions[0];
+    private WeekInfo Wk => Plan.Weeks[ui.Week];
+    private int Total => Sess.Exercises.Count + 2;
+    private int Half => (Sess.Exercises.Count + 1) / 2;
+
+    private List<WorkoutLog> History => Store.Logs.Values
+        .Where(l => !string.IsNullOrEmpty(l.Date) && Plan.Find(l.Sess) is not null)
+        .OrderByDescending(l => l.Date, StringComparer.Ordinal).ThenByDescending(l => l.Id, StringComparer.Ordinal)
+        .Take(30).ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Store.LoadAsync();
+        ui = Store.Ui;
+        Load();
+        try { persisted = await JS.InvokeAsync<bool>("pt.persist"); } catch (JSException) { }
+    }
+
+    private static string Today() => DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    private void Load()
+    {
+        var id = $"{Today()}_{ui.Sess}";
+        if (Store.Logs.TryGetValue(id, out var existing))
+        {
+            cur = LogStore.Clone(existing);
+            ui.Week = Math.Clamp(cur.Week, 0, Plan.Weeks.Count - 1);
+        }
+        else
+        {
+            cur = new WorkoutLog { Id = id, Date = Today(), Sess = ui.Sess, Week = ui.Week };
+        }
+    }
+
+    private async Task Save()
+    {
+        cur!.Week = ui.Week;
+        cur.At = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        Store.Logs[cur.Id] = LogStore.Clone(cur);
+        try { await Store.SaveLogsAsync(); status = "Saved on this phone"; }
+        catch (JSException) { status = "Couldn't save. Is storage full?"; }
+    }
+
+    private static string FmtDate(string s) =>
+        DateTime.TryParseExact(s, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
+            ? d.ToString("ddd d MMM", CultureInfo.CurrentCulture) : "";
+
+    private static string UnitLbl(Exercise e) => e.Unit == "s" ? "sec" : "reps";
+    private static bool HasValue(SetEntry? s) => s is not null && (!string.IsNullOrEmpty(s.A) || !string.IsNullOrEmpty(s.B));
+    private static List<SetEntry?> SetsIn(WorkoutLog l, string id) => l.Sets.TryGetValue(id, out var a) ? a : [];
+    private List<SetEntry?> SetsFor(string id) => SetsIn(cur!, id);
+
+    private bool ExDone(Exercise e)
+    {
+        var target = Plan.Parse(e.Weeks[ui.Week]).Sets;
+        var a = SetsFor(e.Id);
+        return a.Take(target).Count(s => s is { D: true }) >= target;
+    }
+
+    private WorkoutLog? LastFor(Exercise e) => Store.Logs.Values
+        .Where(l => l.Sess == ui.Sess && l.Id != cur!.Id && SetsIn(l, e.Id).Any(HasValue))
+        .OrderByDescending(l => l.Date, StringComparer.Ordinal)
+        .FirstOrDefault();
+
+    private RenderFragment Plate(int i) => @<div class="plate @(ExDone(Sess.Exercises[i]) ? "on" : "") @(step == i + 1 ? "now" : "")"></div>;
+
+    private static SetEntry EnsureSet(List<SetEntry?> a, int i)
+    {
+        while (a.Count <= i) a.Add(new SetEntry());
+        for (var k = 0; k < a.Count; k++) a[k] ??= new SetEntry();
+        return a[i]!;
+    }
+
+    private List<SetEntry?> SetsForWrite(string id)
+    {
+        if (!cur!.Sets.TryGetValue(id, out var a)) cur.Sets[id] = a = [];
+        return a;
+    }
+
+    // ---- actions ----
+
+    private async Task SwitchSession(string key)
+    {
+        if (key == ui.Sess) return;
+        ui.Sess = key; step = 0;
+        await Store.SaveUiAsync();
+        Load();
+    }
+
+    private async Task SwitchWeek(int w)
+    {
+        ui.Week = w;
+        await Store.SaveUiAsync();
+        if (cur!.At > 0) await Save();
+    }
+
+    private async Task Go(int delta)
+    {
+        step = Math.Clamp(step + delta, 0, Total - 1);
+        StateHasChanged();
+        await JS.InvokeVoidAsync("pt.scrollTo", "card");
+    }
+
+    private async Task ToggleWarm(int i)
+    {
+        if (!cur!.Warm.Remove(i)) cur.Warm.Add(i);
+        await Save();
+    }
+
+    private async Task ToggleFinish() { cur!.Done = !cur.Done; await Save(); }
+
+    private async Task NoteChanged(ChangeEventArgs ev) { cur!.Note = ev.Value?.ToString(); await Save(); }
+
+    private async Task SetField(Exercise e, int i, char field, object? value)
+    {
+        var s = EnsureSet(SetsForWrite(e.Id), i);
+        if (field == 'a') s.A = value?.ToString(); else s.B = value?.ToString();
+        await Save();
+    }
+
+    private async Task ToggleSet(Exercise e, int i)
+    {
+        var a = SetsForWrite(e.Id);
+        var s = EnsureSet(a, i);
+        s.D = !s.D;
+        if (s.D)
+        {
+            if (string.IsNullOrEmpty(s.B)) s.B = Plan.LeadingNumber(Plan.Parse(e.Weeks[ui.Week]).Reps);
+            if (string.IsNullOrEmpty(s.A) && e.Unit == "kg")
+            {
+                var prev = LastFor(e);
+                var pv = i > 0 && !string.IsNullOrEmpty(a[i - 1]?.A) ? a[i - 1]!.A
+                    : prev is not null && i < prev.Sets[e.Id].Count ? prev.Sets[e.Id][i]?.A : null;
+                if (!string.IsNullOrEmpty(pv)) s.A = pv;
+            }
+            StartRest(e.RestSeconds + (ui.Week == 2 && e.RestSeconds >= 75 ? 30 : 0));
+        }
+        await Save();
+    }
+
+    // ---- backup ----
+
+    private async Task Export()
+    {
+        await JS.InvokeVoidAsync("pt.download", $"pt-tracker-backup-{Today()}.json", Store.ExportJson());
+        dataMsg = $"Exported {Store.Logs.Count} workout(s).";
+    }
+
+    private async Task Import(InputFileChangeEventArgs args)
+    {
+        try
+        {
+            using var reader = new StreamReader(args.File.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024));
+            var (added, updated, kept) = await Store.ImportAsync(await reader.ReadToEndAsync());
+            dataMsg = $"Imported: {added} new, {updated} updated, {kept} already up to date.";
+            Load();
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException or InvalidOperationException)
+        {
+            dataMsg = "That file isn't a PT tracker backup.";
+        }
+    }
+
+    // ---- rest timer (uses an end time, so it stays right if the phone sleeps) ----
+
+    private DateTime? restEnd;
+    private Timer? restTimer;
+
+    private string RestText
+    {
+        get
+        {
+            var left = restEnd is null ? 0 : Math.Max(0, (int)Math.Ceiling((restEnd.Value - DateTime.UtcNow).TotalSeconds));
+            return $"{left / 60}:{left % 60:00}";
+        }
+    }
+
+    private void StartRest(int seconds)
+    {
+        restEnd = DateTime.UtcNow.AddSeconds(seconds);
+        restTimer?.Dispose();
+        restTimer = new Timer(_ => InvokeAsync(RestTick), null, 250, 250);
+    }
+
+    private async Task RestTick()
+    {
+        if (restEnd is null) return;
+        if (DateTime.UtcNow >= restEnd)
+        {
+            StopRest();
+            try { await JS.InvokeVoidAsync("pt.vibrate"); } catch (JSException) { }
+        }
+        StateHasChanged();
+    }
+
+    private void AdjustRest(int seconds)
+    {
+        if (restEnd is null) return;
+        var min = DateTime.UtcNow.AddSeconds(1);
+        var next = restEnd.Value.AddSeconds(seconds);
+        restEnd = next < min ? min : next;
+    }
+
+    private void StopRest()
+    {
+        restEnd = null;
+        restTimer?.Dispose();
+        restTimer = null;
+    }
+
+    public void Dispose() => restTimer?.Dispose();
+}

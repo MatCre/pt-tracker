@@ -1,0 +1,92 @@
+/* VOICE: a coach's clipboard at the squat rack: terse, loud numbers, no fluff.
+   IDEA: a loaded barbell. Each exercise finished slides a bumper plate on.
+   COLOUR: rubber-floor black / chalk white, bumper plate green, yellow, red, blue per week. */
+:root{color-scheme:light dark;--bg:light-dark(#f2f1ec,#141516);--card:light-dark(#fff,#1e2022);--ink:light-dark(#141414,#f1f0ea);--mute:light-dark(#5d5f63,#a3a6ab);--line:light-dark(#dcdbd4,#33363a);--steel:light-dark(#8b9096,#6c7178);--w1:#1f9d55;--w2:#f2b705;--w3:#e0332b;--w4:#2a6fdb;--wk:var(--w1);--acc:var(--w1)}
+*{box-sizing:border-box;min-width:0}
+html,body{background:var(--bg)}
+body{margin:0;color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(90px + env(safe-area-inset-bottom));-webkit-tap-highlight-color:transparent}
+h1,h2,h3{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;line-height:1.05;margin:0;text-wrap:balance}
+.wrap{max-width:640px;margin:0 auto;padding:calc(16px + env(safe-area-inset-top)) max(4vw,14px) 16px}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,textarea:focus-visible,.filebtn:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+.muted{color:var(--mute)}
+.small{font-size:13px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+header{display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap}
+header h1{font-size:34px}
+.status{font-size:13px}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;margin-top:12px}
+.seg button{min-height:48px;border:2px solid var(--line);background:var(--card);border-radius:10px;padding:4px 6px;line-height:1.15}
+.seg button b{display:block;font-family:"Barlow Condensed",sans-serif;font-size:19px}
+.seg button small{font-size:13px;color:var(--mute)}
+.seg button[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:var(--bg)}
+.seg button[aria-pressed=true] small{color:inherit;opacity:.8}
+.weeks button[aria-pressed=true]{background:var(--wk);border-color:var(--wk);color:#111}
+
+.bar{position:relative;height:86px;margin:20px 0 6px;display:flex;align-items:center;justify-content:center}
+.bar .shaft{position:absolute;left:0;right:0;top:50%;height:10px;margin-top:-5px;border-radius:5px;background:linear-gradient(var(--steel),color-mix(in srgb,var(--steel) 55%,#000))}
+.bar .side{position:relative;display:flex;gap:3px;align-items:center;flex:1}
+.bar .side.l{justify-content:flex-end;flex-direction:row-reverse}
+.bar .collar{position:relative;width:14px;height:30px;border-radius:3px;background:var(--steel);margin:0 6px}
+.plate{width:16px;height:80px;border-radius:5px;border:2px dashed var(--line);background:transparent;transition:background .35s,border-color .35s,transform .35s}
+.plate.on{border:0;background:linear-gradient(90deg,color-mix(in srgb,var(--wk) 75%,#000),var(--wk) 40%,color-mix(in srgb,var(--wk) 80%,#fff));transform:scaleY(1.02)}
+.plate.now{border-color:var(--ink)}
+.barlbl{text-align:center;font-size:14px}
+
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin-top:10px;box-shadow:0 6px 20px rgb(0 0 0/.06);scroll-margin-top:12px}
+.step{font-size:14px;color:var(--mute);display:flex;justify-content:space-between;gap:8px}
+.card h2{font-size:34px;margin:6px 0 2px}
+.target{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:baseline;margin:8px 0}
+.target .big{font-family:"Barlow Condensed",sans-serif;font-size:44px;font-weight:700;line-height:1;white-space:nowrap}
+.tag{display:inline-block;font-size:13px;padding:2px 8px;border-radius:99px;background:var(--wk);color:#111;font-weight:600}
+.note{font-size:15px;color:var(--mute);margin:4px 0}
+.last{font-size:14px;background:var(--bg);border-radius:8px;padding:8px 10px;margin:10px 0}
+.sets{display:grid;gap:8px;margin-top:12px}
+.row{display:grid;grid-template-columns:52px minmax(0,1fr) minmax(0,1fr) 56px;gap:8px;align-items:center}
+.row.one{grid-template-columns:52px minmax(0,1fr) 56px}
+.row .n{font-family:"Barlow Condensed",sans-serif;font-size:20px;font-weight:700}
+.row label{position:relative;display:block}
+.row label span{position:absolute;right:10px;top:50%;transform:translateY(-50%);font-size:13px;color:var(--mute);pointer-events:none}
+input,textarea{width:100%;font:16px Barlow,sans-serif;color:var(--ink);background:var(--bg);border:2px solid var(--line);border-radius:10px;padding:10px 38px 10px 10px;min-height:48px}
+textarea{padding:10px;min-height:80px}
+.tick{width:56px;height:48px;border-radius:10px;border:2px solid var(--line);background:var(--bg);font-size:22px;font-weight:700}
+.tick[aria-pressed=true]{background:var(--wk);border-color:var(--wk);color:#111}
+.row.done input{border-color:color-mix(in srgb,var(--wk) 60%,var(--line))}
+.warm{padding:0;margin:12px 0 0;display:grid;gap:8px}
+.warm li{list-style:none;margin:0}
+.chk{display:flex;gap:12px;align-items:center;width:100%;text-align:left;min-height:52px;padding:8px 12px;border:2px solid var(--line);border-radius:10px;background:var(--bg)}
+.chk i{flex:none;width:26px;height:26px;border-radius:7px;border:2px solid var(--mute);display:grid;place-items:center;font-style:normal;font-weight:700}
+.chk[aria-pressed=true] i{background:var(--wk);border-color:var(--wk);color:#111}
+.chk[aria-pressed=true] b{text-decoration:line-through;opacity:.7}
+.nav{display:grid;grid-template-columns:1fr 2fr;gap:8px;margin-top:16px}
+.nav button,.btn{min-height:52px;border-radius:12px;border:2px solid var(--ink);background:transparent;font-weight:600;display:grid;place-items:center}
+.nav .go,.btn.go{background:var(--ink);color:var(--bg)}
+.nav button:disabled{opacity:.35}
+.how{margin:8px 0 0;font-size:15px}.how summary{cursor:pointer;font-weight:600;min-height:32px;padding:4px 0}.how p{margin:4px 0 0;color:var(--ink)}
+.sum{width:100%;border-collapse:collapse;font-size:15px;margin:10px 0}
+.sum td{padding:6px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.sum td+td{text-align:right;white-space:nowrap;padding-left:10px}
+
+.hist h3,.data h3{font-size:24px;margin:28px 0 8px}
+.h{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);font-size:15px}
+.h b{font-weight:600}
+.h .k{white-space:nowrap;text-align:right}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.empty{padding:14px 0}
+.data .nav{grid-template-columns:1fr 1fr}
+.filebtn{position:relative;cursor:pointer;overflow:hidden}
+.filebtn input{position:absolute;inset:0;opacity:0;cursor:pointer;min-height:0;padding:0}
+
+.rest{position:fixed;left:0;right:0;bottom:0;background:var(--ink);color:var(--bg);display:none;align-items:center;justify-content:space-between;gap:10px;padding:12px max(4vw,14px) calc(12px + env(safe-area-inset-bottom));z-index:10}
+.rest.on{display:flex}
+.rest b{font-family:"Barlow Condensed",sans-serif;font-size:38px;line-height:1;font-variant-numeric:tabular-nums}
+.rest button{min-height:44px;min-width:56px;border-radius:10px;border:2px solid currentColor;background:transparent;color:inherit;font-weight:600}
+.rest .grp{display:flex;gap:6px}
+
+/* boot screen while .NET loads */
+.boot{min-height:80vh;display:grid;place-content:center;justify-items:center;gap:12px;color:var(--mute)}
+.boot-bar{width:180px;height:10px;border-radius:5px;background:linear-gradient(90deg,var(--w1) 0 25%,var(--w2) 25% 50%,var(--w3) 50% 75%,var(--w4) 75%);background-size:var(--blazor-load-percentage,0%) 100%;background-repeat:no-repeat;outline:2px solid var(--line);outline-offset:2px}
+
+#blazor-error-ui{color-scheme:light only;background:lightyellow;color:#111;bottom:0;box-shadow:0 -1px 2px rgba(0,0,0,.2);box-sizing:border-box;display:none;left:0;padding:.6rem 1.25rem .7rem 1.25rem;position:fixed;width:100%;z-index:1000}
+#blazor-error-ui .dismiss{cursor:pointer;position:absolute;right:.75rem;top:.5rem}
