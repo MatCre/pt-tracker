@@ -42,6 +42,14 @@
     </div>
     <p class="barlbl muted">@Sess.Exercises.Count(ExDone) of @Sess.Exercises.Count exercises loaded · @FmtDate(cur.Date)@(cur.Done ? " · complete" : "")</p>
 
+    @if (Past)
+    {
+        <div class="pastbar" role="status">
+            <span>Viewing <b>@FmtDate(cur.Date)</b>. Changes save to that day.</span>
+            <button class="btn" @onclick="BackToToday">Back to today</button>
+        </div>
+    }
+
     <div class="card" id="card">
         <div class="step">
             <span>@(step == 0 ? "Warm-up" : step == Total - 1 ? "Finish" : $"Exercise {step} of {Sess.Exercises.Count}")</span>
@@ -124,6 +132,7 @@
 
     <section class="hist">
         <h3>Workout history</h3>
+        @if (History.Count > 0) { <p class="muted small">Tap a day to open it.</p> }
         @if (History.Count == 0)
         {
             <p class="empty muted">Nothing logged yet. Tick your first set and it shows up here.</p>
@@ -132,10 +141,11 @@
         {
             var p = Plan.Find(l.Sess)!;
             var n = p.Exercises.Count(e => SetsIn(l, e.Id).Count(s => s is { D: true }) >= Plan.Parse(e.Weeks[Math.Clamp(l.Week, 0, 3)]).Sets);
-            <div class="h">
+            var log = l;
+            <button class="h @(log.Id == cur.Id ? "cur" : "")" aria-current="@(log.Id == cur.Id ? "true" : null)" @onclick="() => OpenLog(log)">
                 <span><span class="dot" style="background:var(@Plan.Weeks[Math.Clamp(l.Week, 0, 3)].ColorVar)"></span><b>@FmtDate(l.Date)</b> · @p.Name</span>
-                <span class="k muted">Wk @(l.Week + 1) · @n/@p.Exercises.Count@(l.Done ? " ✓" : "")</span>
-            </div>
+                <span class="k muted">Wk @(l.Week + 1) · @n/@p.Exercises.Count@(l.Done ? " ✓" : "") ›</span>
+            </button>
         }
     </section>
 
@@ -170,6 +180,10 @@
     private string status = "Saved on this phone";
     private string? dataMsg;
     private bool persisted;
+    /// <summary>Session and week to go back to when leaving a past day. Null when showing today.</summary>
+    private (string Sess, int Week)? beforePast;
+
+    private bool Past => beforePast is not null;
 
     private Session Sess => Plan.Find(ui.Sess) ?? Plan.Sessions[0];
     private WeekInfo Wk => Plan.Weeks[ui.Week];
@@ -193,6 +207,7 @@
 
     private void Load()
     {
+        beforePast = null;
         var id = $"{Today()}_{ui.Sess}";
         if (Store.Logs.TryGetValue(id, out var existing))
         {
@@ -231,7 +246,7 @@
     }
 
     private WorkoutLog? LastFor(Exercise e) => Store.Logs.Values
-        .Where(l => l.Sess == ui.Sess && l.Id != cur!.Id && SetsIn(l, e.Id).Any(HasValue))
+        .Where(l => l.Sess == ui.Sess && l.Id != cur!.Id && string.CompareOrdinal(l.Date, cur.Date) <= 0 && SetsIn(l, e.Id).Any(HasValue))
         .OrderByDescending(l => l.Date, StringComparer.Ordinal)
         .FirstOrDefault();
 
@@ -254,7 +269,8 @@
 
     private async Task SwitchSession(string key)
     {
-        if (key == ui.Sess) return;
+        if (key == ui.Sess && !Past) return;
+        if (Past) ui.Week = beforePast!.Value.Week;
         ui.Sess = key; step = 0;
         await Store.SaveUiAsync();
         Load();
@@ -263,8 +279,32 @@
     private async Task SwitchWeek(int w)
     {
         ui.Week = w;
-        await Store.SaveUiAsync();
+        if (!Past) await Store.SaveUiAsync();
         if (cur!.At > 0) await Save();
+    }
+
+    private async Task OpenLog(WorkoutLog log)
+    {
+        if (log.Id == $"{Today()}_{log.Sess}") { await OpenToday(log.Sess); return; }
+        beforePast ??= (ui.Sess, ui.Week);
+        cur = LogStore.Clone(log);
+        ui.Sess = log.Sess;
+        ui.Week = Math.Clamp(log.Week, 0, Plan.Weeks.Count - 1);
+        step = 0;
+        StateHasChanged();
+        await JS.InvokeVoidAsync("pt.scrollTo", "card");
+    }
+
+    private async Task BackToToday() => await OpenToday(beforePast?.Sess ?? ui.Sess);
+
+    private async Task OpenToday(string sess)
+    {
+        if (Past) ui.Week = beforePast!.Value.Week;
+        ui.Sess = sess; step = 0;
+        await Store.SaveUiAsync();
+        Load();
+        StateHasChanged();
+        await JS.InvokeVoidAsync("pt.scrollTo", "card");
     }
 
     private async Task Go(int delta)
